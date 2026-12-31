@@ -148,10 +148,10 @@ function cmpPage(){const keys=Object.keys(S.cmp).filter(k=>k.startsWith(U+'|'));
 function calendar(){const[y,m]=C.split('-').map(Number),first=new Date(Date.UTC(y,m-1,1)).getUTCDay(),n=new Date(Date.UTC(y,m,0)).getUTCDate();let h=`<div class="bar"><input type="month" id="cm" value="${C.slice(0,7)}"></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;max-width:480px">`+[...'일월화수목금토'].map(d=>'<b>'+d+'</b>').join('')+'<i></i>'.repeat(first);
  for(let d=1;d<=n;d++){const k=C.slice(0,8)+String(d).padStart(2,'0'),c=S.rows.filter(r=>r.date===k).length;h+=`<button data-day="${k}" class="${k===C?'p':''}">${d}<br><small>${c?c+'건':'·'}</small></button>`}return h+'</div>'}
 function doubts(){return S.rows.filter(m=>m.type==='미출고'&&m.date===C).flatMap(m=>S.rows.filter(r=>r.date===C&&r.type==='판매'&&!r.ref&&same(m,r)&&!S.dec[m.id+r.id]&&!S.rows.some(x=>x.ref===r.id)).map(r=>`<div class="bar">미출고: ${E(m.item)} ↔ 매출: ${E(r.item)} ${W(total(r))}원 <button data-ex="${E(r.id)}" data-k="${E(m.id+r.id)}">매출에서 제외</button><button data-k="${E(m.id+r.id)}" data-v="keep">매출 유지</button></div>`)).join('')}
-function draw(){$('#nav').innerHTML=PAGES.map((p,i)=>`<button data-p="${i}" aria-current="${i===page}">${p}</button>`).join('');
+function draw(){$('#nav').innerHTML=[0,5,2,6,3,1,4].map(i=>`<button data-p="${i}" aria-current="${i===page}">${PAGES[i]}</button>`).join('');
  const m=$('#main');
  if(page===0){const f=(id,l,t='text',v='')=>`<label>${l} <input id="${id}" type="${t}" value="${v}"${id==='m_mall'?' list="ml"':''}></label>`;
- let h=`<h2>직접 입력 (별도 청구)</h2><datalist id="ml">${[...new Set(S.rows.map(r=>mall(r.mall)))].map(x=>`<option value="${E(x)}">`).join('')}</datalist><div class="bar">${f('m_date','날짜','date',today())}${f('m_mall','업체')}${f('m_to','이름')}${f('m_tel','전화번호')}${f('m_addr','주소')}${f('m_item','품명')}${f('m_qty','수량','number',1)}${f('m_sales','매출','number',0)}${f('m_fee','택배비','number',0)}${f('m_inv','송장번호')}<button class="p" id="madd">원장에 추가</button></div><h2>발주 엑셀 넣기</h2><input type="file" id="xl" accept=".xlsx,.xls">
+ let h=`<details id="md" ${F.open?'open':''}><summary><b>직접 입력 (별도 청구)</b></summary><datalist id="ml">${[...new Set(S.rows.map(r=>mall(r.mall)))].map(x=>`<option value="${E(x)}">`).join('')}</datalist><div class="bar">${f('m_date','날짜','date',today())}${f('m_mall','업체')}${f('m_to','이름')}${f('m_tel','전화번호')}${f('m_addr','주소')}${f('m_item','품명')}${f('m_qty','수량','number',1)}${f('m_sales','매출','number',0)}${f('m_fee','택배비','number',0)}${f('m_inv','송장번호')}<button class="p" id="madd">원장에 추가</button></div></details><h2>발주 엑셀 넣기</h2><input type="file" id="xl" accept=".xlsx,.xls">
  <h2>판매몰 묶음 메모</h2><textarea id="al" placeholder="A판매몰 [홍길동, @길동씨, A판매몰, A]">${E(S.alias)}</textarea><div class="bar"><button id="als">메모 저장</button><label>메모장 파일 불러오기 <input type="file" id="txt" accept=".txt"></label></div>`;
   if(pending){const ids=new Set(S.rows.map(r=>r.id)),nw=pending.rows.filter(r=>!ids.has(r.id)).length;
    h+=`<h2>미리보기: 새 주문 ${nw}건, 이미 저장된 주문 ${pending.rows.length-nw}건</h2>`+table(['날짜','업체',...SH],sum(pending.rows,r=>[r.date,mall(r.mall)]))+
@@ -183,7 +183,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(b.id==='no'){act=null;draw()}
  if(b.id==='add'){const r=S.rows.find(x=>x.id===act.id),fee=+$('#af').value,sales=+$('#as').value,date=$('#pd').value;if(!(fee||sales)||!date)return say('금액과 날짜를 입력하세요.');
   S.rows.push({...r,id:crypto.randomUUID(),ref:r.id,manual:false,type:'추가청구',date,qty:0,price:0,sales,fee,etc:$('#am').value});await save('금액 추가: '+r.to+' '+W(sales+fee)+'원');act=null;draw();say('추가했습니다.')}
- if(b.id==='madd'){const v=n=>$('#m_'+n).value.trim(),sales=+v('sales'),fee=+v('fee');if(!v('date')||!v('mall')||!v('item')||!(sales||fee))return say('날짜, 업체, 품명과 매출 또는 택배비를 입력하세요.');
+ if(b.id==='madd'){F.open=true;const v=n=>$('#m_'+n).value.trim(),sales=+v('sales'),fee=+v('fee');if(!v('date')||!v('mall')||!v('item')||!(sales||fee))return say('날짜, 업체, 품명과 매출 또는 택배비를 입력하세요.');
   if(!b.dataset.sure&&S.rows.some(r=>r.date===v('date')&&r.to===v('to')&&r.item===v('item'))){b.dataset.sure=1;return say('같은 날짜·이름·품명이 이미 있습니다. 추가하려면 한 번 더 누르세요.')}
   S.rows.push({id:crypto.randomUUID(),manual:true,type:'판매',sheet:'직접입력',date:v('date'),mall:v('mall'),to:v('to'),tel:v('tel'),addr:v('addr'),item:v('item'),qty:+v('qty'),price:0,sales,fee,inv:v('inv'),etc:'직접입력'});await save('직접 입력: '+v('mall')+' '+v('item'));draw();say('원장에 추가했습니다.')}
  if(b.id==='go'){const r=S.rows.find(x=>x.id===act.id),ret=act.a==='반품',q=+$('#pq').value,max=ret?left(r):reshipLeft(r),date=$('#pd').value;
@@ -198,18 +198,20 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.ex){const r=S.rows.find(x=>x.id===d.ex);S.rows.push({...r,id:crypto.randomUUID(),ref:r.id,type:'제외',qty:-r.qty,sales:-r.sales,fee:-r.fee});S.dec[d.k]='ex';await save('미출고 중복 제외: '+r.item);draw()}
  if(d.v){S.dec[d.k]=d.v;await save('비교 선택');draw()}
  if(b.id==='bk')backup()});
+document.addEventListener('toggle',e=>{if(e.target.id==='md')F.open=e.target.open},true);
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='q')$('#find').click()});
 document.addEventListener('change',async e=>{const t=e.target;if(t.id==='mall'){F.mall=t.value;draw();return}
  if(t.id==='pw'){try{localStorage.setItem('pw',t.value)}catch(x){}return}
  if(t.id==='ud'){U=t.value||today();draw();return}
  if(t.id==='cm'){C=(t.value||today().slice(0,7))+'-01';draw();return}
  const f=t.files&&t.files[0];if(!f)return;
- try{if(t.id==='vf'){const l=vendor(XLSX.read(await unlock(new Uint8Array(await f.arrayBuffer()),$('#pw').value),{type:'array'}));let note='';
+ try{if(t.id==='vf'){const l=vendor(XLSX.read(await unlock(new Uint8Array(await f.arrayBuffer()),$('#pw').value),{type:'array'}));let note='';const fn=norm(f.name.normalize('NFC')).replace(/[_-]/g,''),by=fn.includes('한별교보')?'교보생명':fn.includes('보니스교보')?'@교보생명':'';
+   if(by)for(const v of l)v.vendor=by;
    for(const n of new Set(l.map(v=>v.vendor))){let g=l.filter(v=>v.vendor===n);const old=Object.keys(S.cmp).filter(k=>S.cmp[k][0]?.vendor===n);
     if(g[0].id){const other=new Set(old.filter(k=>!k.startsWith(U+'|')).flatMap(k=>S.cmp[k].map(v=>v.id))),mine=new Map(old.filter(k=>k.startsWith(U+'|')).flatMap(k=>S.cmp[k].map(v=>[v.id,v])));
      let add=0,dup=0,chg=0,past=0;for(const v of g){if(other.has(v.id)){past++;continue}const o=mine.get(v.id);if(!o)add++;else if(JSON.stringify(o)===JSON.stringify(v))dup++;else chg++;mine.set(v.id,v)}
      g=[...mine.values()];note=`수주항번 새 ${add}건, 중복 ${dup}건, 내용 변경 ${chg}건, 다른 날짜에 저장됨 ${past}건(제외)`}
-    for(const k of old)if(k.startsWith(U+'|'))delete S.cmp[k];if(g.length)S.cmp[U+'|'+pick(U,g)]=g}
+    for(const k of old)if(k.startsWith(U+'|'))delete S.cmp[k];if(g.length)S.cmp[U+'|'+(by||pick(U,g))]=g}
    await save(U+' 업체 발주서 '+l.length+'줄 '+note);draw();say(note)}
   if(t.id==='xl'){pending=parse(XLSX.read(await f.arrayBuffer()));draw()}
   if(t.id==='txt'){const buf=await f.arrayBuffer();let s;try{s=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(x){s=new TextDecoder('euc-kr').decode(buf)}$('#al').value=s;$('#als').click()}
