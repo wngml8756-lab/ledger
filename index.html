@@ -48,53 +48,118 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 </script>
 <script>
 const $=s=>document.querySelector(s),E=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),W=n=>Math.round(n).toLocaleString('ko-KR');
-const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
-let S={rows:[],alias:'',log:[]},pending=null,page=0,db,dl=null,F={unit:'일',mall:'',q:''},act=null;
+const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(new Date());let U=today(),C=today();
+let S={rows:[],alias:'',log:[],cmp:{},dec:{}},pending=null,page=0,db,dl=null,F={unit:'일',mall:'',q:''},act=null;
 const norm=s=>String(s??'').replace(/\s/g,'').toLowerCase();
 function mall(raw){for(const l of S.alias.split('\n')){const m=l.match(/^(.*?)\[(.*)\]/);if(m&&[m[1],...m[2].split(',')].some(a=>norm(a)&&norm(a)===norm(raw)))return m[1].trim()}return raw||'(판매몰 없음)'}
 const total=r=>r.sales+r.fee;
 function say(t){$('#msg').textContent=t}
 async function save(log){if(log)S.log.unshift({at:new Date().toLocaleString('ko-KR'),log});
  try{await new Promise((ok,no)=>{const t=db.transaction('s','readwrite');t.objectStore('s').put(S,'state');t.oncomplete=ok;t.onerror=t.onabort=no})}catch(e){say('저장하지 못했습니다. 지금 바로 백업 파일을 받아 두세요.')}}
-const COL={date:['날짜'],item:['품명'],qty:['수량'],price:['단가'],sales:['매출'],to:['수취인'],tel:['전화번호','연락처'],inv:['송장번호'],mall:['판매몰'],etc:['기타'],fee:['택배비']};
+const COL={date:['날짜'],item:['품명'],qty:['수량'],price:['단가'],sales:['매출'],to:['수취인','수령인'],tel:['전화번호','연락처'],addr:['주소'],inv:['송장번호'],mall:['판매몰'],etc:['기타'],fee:['택배비']};
 const isNum=v=>typeof v==='number'||/^-?[\d,]+$/.test(String(v).trim());
 const num=v=>isNum(v)?+String(v).replace(/,/g,''):0;
 function day(v){if(typeof v==='number')return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10);const m=String(v).match(/(\d{4})\D+(\d+)\D+(\d+)/);return m?m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'):''}
 function parse(wb){const rows=[],warn=[],seen={},found=[];
- for(const name of wb.SheetNames){const sheet=['폐쇄몰','쿠팡'].find(s=>norm(name)===s);if(!sheet)continue;found.push(sheet);
+ for(const name of wb.SheetNames){const sheet=['미출고','폐쇄몰','쿠팡'].find(s=>norm(name)===s);if(!sheet)continue;found.push(sheet);
   const a=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:''});
   const h=a.findIndex(r=>r.map(norm).includes('품명'));if(h<0){warn.push(sheet+': 제목 줄 없음');continue}
   const head=a[h].map(norm),ix={};for(const k in COL)ix[k]=head.findIndex(x=>COL[k].includes(x));
   a.slice(h+1).forEach((r,i)=>{const g=k=>ix[k]<0||(sheet==='쿠팡'&&(k==='price'||k==='etc'))?'':r[ix[k]];
    if(!String(g('item')).trim())return;const line=sheet+' '+(h+i+2)+'행';
    const o={type:'판매',sheet,date:day(g('date'))};
-   for(const k of ['item','to','tel','inv','mall','etc'])o[k]=String(g(k)).trim();
+   for(const k of ['item','to','tel','addr','inv','mall','etc'])o[k]=String(g(k)).trim();
    for(const k of ['qty','price','sales','fee']){o[k]=num(g(k));if(g(k)!==''&&!isNum(g(k)))warn.push(line+' '+COL[k][0]+' "'+g(k)+'" → 0 처리')}
    if(!o.date){warn.push(line+' 날짜 없음 → 제외');return}
-   const key=[sheet,o.date,o.item,o.qty,o.sales,o.to,o.tel,o.mall].join('|');seen[key]=(seen[key]||0)+1;o.id=key+'#'+seen[key];rows.push(o)})}
+   if(sheet==='미출고'||o.item.includes('★미출고★'))o.type='미출고';else if(o.item.includes('★재출고★'))o.type='재출고';
+   const key=[sheet,o.date,o.item.replace(/★(미출고|재출고)★/g,'').trim(),o.qty,o.sales,o.to,o.tel,o.mall].join('|');seen[key]=(seen[key]||0)+1;o.id=key+'#'+seen[key];rows.push(o)})}
  if(!found.length)warn.push('폐쇄몰·쿠팡 시트를 찾지 못했습니다.');
- return{rows,warn}}
+ const x=r=>norm([r.date,r.item.replace(/★(미출고|재출고)★/g,''),r.qty,r.sales,r.to,r.addr].join('|'));const out=rows.filter(r=>r.sheet==='미출고');
+ for(const r of rows)if(r.sheet!=='미출고'){const i=out.findIndex(m=>m&&x(m)===x(r));if(i>=0){r.type='미출고';out[i]=null}}
+ return{rows:[...rows.filter(r=>r.sheet!=='미출고'),...out.filter(Boolean)],warn}}
 function table(heads,rows){return '<div class="wrap"><table><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+(rows.join('')||'<tr><td colspan="'+heads.length+'">내역이 없습니다.</td></tr>')+'</table></div>'}
 const td=v=>'<td>'+E(v)+'</td>',tn=v=>'<td class="n'+(v<0?' m':'')+'">'+W(v)+'</td>';
-function sum(rows,keyf){const m=new Map;for(const r of rows){const k=keyf(r).join('\t');const s=m.get(k)||{n:0,sales:0,fee:0,ret:0};s.n++;if(r.type==='반품')s.ret+=total(r);else{s.sales+=r.sales;s.fee+=r.fee}m.set(k,s)}
+function sum(rows,keyf){const m=new Map;for(const r of rows){const k=keyf(r).join('\t');const s=m.get(k)||{n:0,sales:0,fee:0,ret:0};if(r.type==='미출고')continue;s.n++;if(r.type==='반품'||r.type==='제외')s.ret+=total(r);else{s.sales+=r.sales;s.fee+=r.fee}m.set(k,s)}
  return [...m].sort((a,b)=>b[0].localeCompare(a[0],'ko')).map(([k,s])=>'<tr>'+k.split('\t').map(td).join('')+tn(s.n)+tn(s.sales)+tn(s.fee)+tn(s.ret)+tn(s.sales+s.fee+s.ret)+'</tr>')}
-const SH=['건수','매출','택배비','반품','합계'];
+const SH=['건수','매출','택배비','반품·제외','합계'];
 const HEAD=['구분','날짜','품명','수량','단가','매출','택배비','수취인','전화번호','송장번호','판매몰','원장 업체','기타'];
 const line=(r,extra='')=>'<tr>'+td(r.type)+td(r.date)+td(r.item)+tn(r.qty)+tn(r.price)+tn(r.sales)+tn(r.fee)+td(r.to)+td(r.tel)+td(r.inv)+td(r.mall)+td(mall(r.mall))+td(r.etc)+extra+'</tr>';
 const newest=()=>[...S.rows].sort((a,b)=>b.date.localeCompare(a.date));
 function period(d){if(F.unit==='월')return d.slice(0,7);if(F.unit==='연')return d.slice(0,4);if(F.unit==='주'){const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()-(t.getUTCDay()+6)%7);return t.toISOString().slice(0,10)+' 주'}return d}
 const left=r=>r.qty+S.rows.filter(x=>x.ref===r.id&&x.type==='반품').reduce((a,x)=>a+x.qty,0);
 const reshipLeft=r=>S.rows.filter(x=>x.ref===r.id).reduce((a,x)=>a-x.qty,0);
-const PAGES=['발주 입력','전체 기록','업체별 원장','검색·반품','백업·공유'];
+const PAGES=['발주 입력','전체 기록','업체별 원장','검색·반품','백업·공유','업체 비교','미출고'];
+const base=s=>norm(String(s).replace(/★(미출고|재출고)★|★?김포;*|★|낱개\s*\d+개|\d+\s*박스|\([^)]*(개|box=\d+)\)/gi,'')).replace(/[^가-힣a-z0-9]/g,'');
+function like(a,b){a=base(a);b=base(b);if(a.includes(b)||b.includes(a))return true;const g=s=>new Set([...s].slice(1).map((c,i)=>s[i]+c)),x=g(a),y=g(b);return 2*[...x].filter(v=>y.has(v)).length/(x.size+y.size)>=.5}
+const pieces=r=>{const m=r.item.match(/낱개\s*(\d+)\s*개|\((\d+)개\)/);return m?+(m[1]||m[2]):r.qty};
+const digits=s=>String(s).replace(/\D/g,'');
+const same=(a,b)=>digits(a.tel)===digits(b.tel)&&like(a.item,b.item);
+async function unlock(u,pw){if(u[0]!==0xD0||u[1]!==0xCF)return u;
+ const c=XLSX.CFB.read(u,{type:'array'}),get=n=>new Uint8Array(XLSX.CFB.find(c,n).content),info=get('EncryptionInfo');
+ if(info[0]!==4||info[2]!==4)throw'지원하지 않는 암호화 방식입니다.';if(!pw)throw'잠긴 파일입니다. 비밀번호를 입력한 뒤 파일을 다시 선택하세요.';
+ const x=new TextDecoder().decode(info.slice(8)),at=(tag,a)=>x.match(new RegExp('<'+tag+' [^>]*?\\b'+a+'="([^"]*)"'))[1],b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),k='p:encryptedKey';
+ const join=(...a)=>{const o=new Uint8Array(a.reduce((n,v)=>n+v.length,0));let i=0;for(const v of a){o.set(v,i);i+=v.length}return o};
+ const H=async(...a)=>new Uint8Array(await crypto.subtle.digest('SHA-512',join(...a))),le=i=>{const v=new Uint8Array(4);new DataView(v.buffer).setUint32(0,i,true);return v};
+ const dec=async(key,iv,data)=>{const s=crypto.subtle,K=await s.importKey('raw',key,'AES-CBC',false,['encrypt','decrypt']);
+  const pad=new Uint8Array(await s.encrypt({name:'AES-CBC',iv:data.slice(-16)},K,new Uint8Array(0)));return new Uint8Array(await s.decrypt({name:'AES-CBC',iv},K,join(data,pad)))};
+ const salt=b(at(k,'saltValue'));let n=await H(salt,Uint8Array.from([...pw].flatMap(c=>[c.charCodeAt(0)&255,c.charCodeAt(0)>>8])));
+ for(let i=0;i<+at(k,'spinCount');i++)n=await H(le(i),n);
+ const open=async(block,name)=>dec((await H(n,Uint8Array.from(block))).slice(0,+at(k,'keyBits')/8),salt,b(at(k,name)));
+ const vin=await open([254,167,210,118,59,75,158,121],'encryptedVerifierHashInput'),vh=await open([215,170,15,109,48,97,52,78],'encryptedVerifierHashValue');
+ if((await H(vin)).join()!==vh.slice(0,64).join())throw'비밀번호가 맞지 않습니다.';
+ const key=(await open([20,110,11,231,171,172,208,214],'encryptedKeyValue')).slice(0,+at('keyData','keyBits')/8),ks=b(at('keyData','saltValue'));
+ const pkg=get('EncryptedPackage'),size=new DataView(pkg.buffer,pkg.byteOffset).getUint32(0,true),parts=[];
+ for(let i=0,p=8;p<pkg.length;i++,p+=4096){const s=pkg.slice(p,p+4096);parts.push(await dec(key,(await H(ks,le(i))).slice(0,16),s.slice(0,s.length-s.length%16)))}
+ return join(...parts).slice(0,size)}
+function vendor(wb){const a=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
+ const o=a.findIndex(r=>r.map(norm).includes('정산금액'));
+ if(o>=0){const hd=a[o].map(norm);if(['받는분이름','받는분휴대폰','받는분도로명주소','대표상품명','수량'].some(n=>!hd.includes(n)))throw{rows:a.slice(o,o+4)};
+  return a.slice(o+1).map(r=>{const g=n=>r[hd.indexOf(n)]??'',qty=num(g('수량'));return{vendor:'오렌지플러스몰',item:String(g('대표상품명')).trim(),qty,pc:qty,amt:Math.round(+String(g('정산금액')).replace(/,/g,'')||0),to:String(g('받는분이름')),tel:String(g('받는분휴대폰')),addr:String(g('받는분도로명주소'))}}).filter(v=>v.item)}
+ const s=a.findIndex(r=>r.map(norm).includes('수주항번'));
+ if(s>=0){const hd=a[s].map(norm);if(['상품명','단가','수량','수령인','핸드폰','배송주소'].some(n=>!hd.includes(n)))throw{rows:a.slice(s,s+4)};
+  return a.slice(s+1).map(r=>{const g=n=>hd.indexOf(n)<0?'':r[hd.indexOf(n)]??'',item=String(g('상품명')).trim(),ship=/배송비|도선료/.test(item),qty=num(g('수량'));
+   return{vendor:'에스티엠넷',no:String(g('수주항번')).trim(),id:String(g('수주일')).trim()+'|'+String(g('수주항번')).trim(),item,ship,qty,pc:qty,amt:num(g('단가'))*qty,to:String(g('수령인')).trim(),tel:String(g('핸드폰')),addr:String(g('배송주소'))}}).filter(v=>v.item&&(v.no||v.ship))}const h=a.findIndex(r=>r.map(norm).includes('주문상품'));if(h<0)throw{rows:a.slice(0,8)};
+ const hd=a[h].map(norm);if(['수량','매입가','옵션매입가','배송비적용액','수령자','핸드폰','주소'].some(n=>!hd.includes(n)))throw{rows:a.slice(0,8)};
+ return a.slice(h+1).filter(r=>r[hd.indexOf('주문상품')]).map(r=>{const g=n=>r[hd.indexOf(n)]??'';const box=String(g('옵션명')).match(/box\s*=\s*(\d+)/i),qty=num(g('수량'));
+  return{vendor:String(g('고객사')||'교보생명').trim(),item:String(g('주문상품')).trim(),qty,pc:box?qty*box[1]:qty,amt:(num(g('매입가'))+num(g('옵션매입가')))*qty+num(g('배송비적용액')),to:String(g('수령자')),tel:String(g('핸드폰')),addr:String(g('주소'))}})}
+function fold(list){const g=list.filter(v=>!v.ship).map(v=>({...v})),rest=[];for(const f of list.filter(v=>v.ship)){const t=g.find(v=>v.to===f.to);if(t)t.amt+=f.amt;else rest.push(f)}return[...g,...rest]}
+const hit=(v,r)=>digits(v.tel)===digits(r.tel)&&v.pc===pieces(r)&&(like(v.item,r.item)||v.amt===total(r));
+function pick(date,list){const c={};for(const v of list){const r=S.rows.find(r=>r.date===date&&!r.ref&&hit(v,r));if(r){const m=mall(r.mall);c[m]=(c[m]||0)+1}}return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]||list[0].vendor}
+function compare(date,name,list){const ours=S.rows.filter(r=>r.date===date&&!r.ref&&norm(mall(r.mall))===norm(name)),used=new Set,asks=[],only=[];let miss=[],re=[],diff=[];
+ list=fold(list);
+ const pairs=list.map((v,i)=>({v,k:date+'|'+name+'|'+i}));
+ for(const r of ours)if(r.manual)used.add(r);
+ const exact=(v,r)=>hit(v,r)&&(norm(v.addr)===norm(r.addr)||v.amt===total(r));
+ for(const p of pairs){p.r=ours.find(r=>!used.has(r)&&exact(p.v,r));if(p.r)used.add(p.r)}
+ for(const p of pairs){if(p.r)continue;const r=ours.find(r=>!used.has(r)&&digits(p.v.tel)===digits(r.tel)&&S.dec[p.k+r.id]!=='no');
+  if(r){used.add(r);if(S.dec[p.k+r.id]==='yes')p.r=r;else asks.push({p,r})}else only.push(p.v)}
+ for(const {v,r} of pairs)if(r){if(r.type==='미출고')miss.push(v.amt);else{if(r.type==='재출고')re.push(total(r));if(total(r)!==v.amt)diff.push(total(r)-v.amt)}}
+ const extra=ours.filter(r=>!used.has(r)&&r.type!=='미출고'),prev=extra.filter(r=>S.rows.some(m=>m.type==='미출고'&&m.date<date&&same(m,r))),guess=extra.filter(r=>!prev.includes(r));
+ const net=S.rows.filter(r=>r.date===date&&r.type!=='미출고'&&norm(mall(r.mall))===norm(name)).reduce((a,r)=>a+total(r),0),vs=list.reduce((a,v)=>a+v.amt,0),s=a=>W(a.reduce((x,y)=>x+y,0))+'원';
+ const note=[[miss,'미출고'],[re,'재출고'],[prev.map(total),'전일 미출고분'],[guess.map(total),'전일 미출고분(추정)'],[diff,'금액 상이(확인 필요)'],[only.map(v=>v.amt),'우리 시트에 없음(확인 필요)']].filter(x=>x[0].length).map(([a,t])=>t+' '+a.length+'건 '+s(a));
+ const added=S.rows.filter(r=>r.date===date&&r.type!=='미출고'&&(r.manual||r.type==='추가청구')&&norm(mall(r.mall))===norm(name));if(added.length)note.push('별도 청구 '+added.length+'건 '+s(added.map(total)));
+ if(asks.length)note.push('같은 주문인지 선택 '+asks.length+'건');
+ return{row:'<tr>'+td(name)+tn(vs)+tn(net)+tn(net-vs)+td(note.join(' / ')||'일치')+'</tr>',asks,extra}}
+function getPw(){try{return localStorage.getItem('pw')||''}catch(e){return''}}
+function cmpPage(){const keys=Object.keys(S.cmp).filter(k=>k.startsWith(U+'|'));const res=keys.map(k=>compare(U,k.slice(11),S.cmp[k]));
+ return `<div class="bar"><label>기준 날짜 <input type="date" id="ud" value="${U}"></label><label>업체 발주서 <input type="file" id="vf" accept=".xlsx,.xls"></label><label>파일 비밀번호 <input type="password" id="pw" value="${E(getPw())}"></label></div><div id="peek"></div><p>같은 날짜로 저장된 우리 원장과 비교합니다.</p>`+table(['업체','업체 금액','우리 금액','차이(우리-업체)','비고'],res.map(x=>x.row))+
+ res.flatMap(x=>x.asks).map(({p,r})=>`<div class="bar">업체: ${E(p.v.item)} ${p.v.pc}개 ${W(p.v.amt)}원 ↔ 우리: ${E(r.item)} ${W(total(r))}원 <button data-k="${E(p.k+r.id)}" data-v="yes">같은 주문</button><button data-k="${E(p.k+r.id)}" data-v="no">다른 주문</button></div>`).join('')+
+ (res.length?'<h2>업체 파일에 없는 우리 주문</h2>'+table(HEAD,res.flatMap(x=>x.extra).map(r=>line(r))):'')}
+function calendar(){const[y,m]=C.split('-').map(Number),first=new Date(Date.UTC(y,m-1,1)).getUTCDay(),n=new Date(Date.UTC(y,m,0)).getUTCDate();let h=`<div class="bar"><input type="month" id="cm" value="${C.slice(0,7)}"></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;max-width:480px">`+[...'일월화수목금토'].map(d=>'<b>'+d+'</b>').join('')+'<i></i>'.repeat(first);
+ for(let d=1;d<=n;d++){const k=C.slice(0,8)+String(d).padStart(2,'0'),c=S.rows.filter(r=>r.date===k).length;h+=`<button data-day="${k}" class="${k===C?'p':''}">${d}<br><small>${c?c+'건':'·'}</small></button>`}return h+'</div>'}
+function doubts(){return S.rows.filter(m=>m.type==='미출고'&&m.date===C).flatMap(m=>S.rows.filter(r=>r.date===C&&r.type==='판매'&&!r.ref&&same(m,r)&&!S.dec[m.id+r.id]&&!S.rows.some(x=>x.ref===r.id)).map(r=>`<div class="bar">미출고: ${E(m.item)} ↔ 매출: ${E(r.item)} ${W(total(r))}원 <button data-ex="${E(r.id)}" data-k="${E(m.id+r.id)}">매출에서 제외</button><button data-k="${E(m.id+r.id)}" data-v="keep">매출 유지</button></div>`)).join('')}
 function draw(){$('#nav').innerHTML=PAGES.map((p,i)=>`<button data-p="${i}" aria-current="${i===page}">${p}</button>`).join('');
  const m=$('#main');
- if(page===0){let h=`<h2>발주 엑셀 넣기</h2><input type="file" id="xl" accept=".xlsx,.xls">
+ if(page===0){const f=(id,l,t='text',v='')=>`<label>${l} <input id="${id}" type="${t}" value="${v}"${id==='m_mall'?' list="ml"':''}></label>`;
+ let h=`<h2>직접 입력 (별도 청구)</h2><datalist id="ml">${[...new Set(S.rows.map(r=>mall(r.mall)))].map(x=>`<option value="${E(x)}">`).join('')}</datalist><div class="bar">${f('m_date','날짜','date',today())}${f('m_mall','업체')}${f('m_to','이름')}${f('m_tel','전화번호')}${f('m_addr','주소')}${f('m_item','품명')}${f('m_qty','수량','number',1)}${f('m_sales','매출','number',0)}${f('m_fee','택배비','number',0)}${f('m_inv','송장번호')}<button class="p" id="madd">원장에 추가</button></div><h2>발주 엑셀 넣기</h2><input type="file" id="xl" accept=".xlsx,.xls">
  <h2>판매몰 묶음 메모</h2><textarea id="al" placeholder="A판매몰 [홍길동, @길동씨, A판매몰, A]">${E(S.alias)}</textarea><div class="bar"><button id="als">메모 저장</button><label>메모장 파일 불러오기 <input type="file" id="txt" accept=".txt"></label></div>`;
   if(pending){const ids=new Set(S.rows.map(r=>r.id)),nw=pending.rows.filter(r=>!ids.has(r.id)).length;
    h+=`<h2>미리보기: 새 주문 ${nw}건, 이미 저장된 주문 ${pending.rows.length-nw}건</h2>`+table(['날짜','업체',...SH],sum(pending.rows,r=>[r.date,mall(r.mall)]))+
    `<div class="bar"><b>파일 합계 ${W(pending.rows.reduce((a,r)=>a+total(r),0))}원</b><button class="p" id="commit">원장에 저장</button></div>`+pending.warn.map(w=>'<div class="m">'+E(w)+'</div>').join('')}
   m.innerHTML=h}
- if(page===1)m.innerHTML=`<h2>저장된 기록 ${S.rows.length}건</h2>`+table(HEAD,newest().slice(0,1000).map(r=>line(r)))+(S.rows.length>1000?'<p>최근 1,000건만 표시합니다. 이전 기록은 검색에서 찾으세요.</p>':'')+'<h2>작업 이력</h2>'+table(['시각','내용'],S.log.slice(0,200).map(l=>'<tr>'+td(l.at)+td(l.log)+'</tr>'));
+ if(page===1){const d=S.rows.filter(r=>r.date===C),q=doubts();m.innerHTML=calendar()+(q?'<h2>확인 필요</h2>'+q:'')+`<h2>${C} 기록 ${d.length}건</h2>`+table(HEAD,d.map(r=>line(r)))+'<h2>작업 이력</h2>'+table(['시각','내용'],S.log.slice(0,100).map(l=>'<tr>'+td(l.at)+td(l.log)+'</tr>'))}
+ if(page===5)m.innerHTML=cmpPage();
+ if(page===6){const x=newest().filter(r=>r.type==='미출고');m.innerHTML=`<h2>미출고 ${x.length}건 · ${W(x.reduce((a,r)=>a+total(r),0))}원 (매출에서 제외)</h2>`+table(HEAD,x.map(r=>line(r)))}
  if(page===2){const malls=[...new Set(S.rows.map(r=>mall(r.mall)))].sort(),rs=S.rows.filter(r=>!F.mall||mall(r.mall)===F.mall);
   m.innerHTML=`<div class="bar">${['일','주','월','연'].map(u=>`<button data-u="${u}" class="${u===F.unit?'p':''}">${u}간</button>`).join('')}<select id="mall"><option value="">전체 업체</option>${malls.map(x=>`<option ${x===F.mall?'selected':''}>${E(x)}</option>`).join('')}</select></div>`+table(['기간','업체',...SH],sum(rs,r=>[period(r.date),mall(r.mall)]))+(F.mall?'<h2>상세 내역</h2>'+table(HEAD,newest().filter(r=>mall(r.mall)===F.mall).map(r=>line(r))):'')}
  if(page===3){m.innerHTML=`<div class="bar"><input id="q" placeholder="수취인, 전화, 송장, 품명, 업체" value="${E(F.q)}"><button class="p" id="find">검색</button></div><div id="panel"></div><div id="res"></div>`;results();panel()}
@@ -102,8 +167,9 @@ function draw(){$('#nav').innerHTML=PAGES.map((p,i)=>`<button data-p="${i}" aria
  <h2>다른 사람에게 넘기기</h2><p>1. 백업 파일을 받아 전달합니다.<br>2. 받는 사람은 이 프로그램을 열고 아래에서 그 파일을 넣습니다.<br>파일에는 수취인 이름과 전화번호가 있으니 필요한 사람에게만 보내세요.</p>
  <h2>백업 파일 넣기</h2><label><input type="checkbox" id="rep"> 현재 기록을 지우고 파일 내용으로 교체 (끄면 없는 기록만 추가)</label><br><input type="file" id="rs" accept=".json">`}
 function results(){const q=norm(F.q);const rs=newest().filter(r=>!q||norm([r.item,r.to,r.tel,r.inv,r.mall,mall(r.mall),r.date,r.etc].join(' ')).includes(q)||(r.tel.replace(/\D/g,'').includes(q.replace(/-/g,''))&&/^[\d-]+$/.test(q)));
- $('#res').innerHTML=table([...HEAD,'처리'],rs.slice(0,200).map(r=>line(r,'<td>'+(r.type==='판매'?(left(r)>0?`<button data-a="반품" data-id="${E(r.id)}">반품</button> `:'')+(reshipLeft(r)>0?`<button data-a="재출고" data-id="${E(r.id)}">재출고</button>`:''):`<button data-del="${E(r.id)}">처리 취소</button>`)+'</td>')))}
+ $('#res').innerHTML=table([...HEAD,'처리'],rs.slice(0,200).map(r=>line(r,'<td>'+(!r.ref&&r.type!=='미출고'?(r.manual?`<button data-del="${E(r.id)}">입력 취소</button> `:'')+`<button data-a="금액 추가" data-id="${E(r.id)}">금액 추가</button> `+(left(r)>0?`<button data-a="반품" data-id="${E(r.id)}">반품</button> `:'')+(reshipLeft(r)>0?`<button data-a="재출고" data-id="${E(r.id)}">재출고</button>`:''):`<button data-del="${E(r.id)}">처리 취소</button>`)+'</td>')))}
 function panel(){if(!act)return;const r=S.rows.find(x=>x.id===act.id),ret=act.a==='반품',max=ret?left(r):reshipLeft(r);
+ if(act.a==='금액 추가'){$('#panel').innerHTML=`<h2>금액 추가: ${E(r.to)} / ${E(r.item)}</h2><div class="bar"><label>택배비 <input id="af" type="number" value="0"></label><label>매출 <input id="as" type="number" value="0"></label><label>날짜 <input id="pd" type="date" value="${r.date}"></label><input id="am" placeholder="사유"><button class="p" id="add">추가</button><button id="no">닫기</button></div>`;return}
  $('#panel').innerHTML=`<h2>${act.a}: ${E(r.to)} / ${E(r.item)}</h2><div class="bar"><label>수량 <input id="pq" type="number" min="1" max="${max}" value="${max}" size="5"></label><label>날짜 <input id="pd" type="date" value="${today()}"></label>${ret?'<select id="why"><option>파손</option><option>변심</option><option>오배송</option><option>기타</option></select><label><input type="checkbox" id="pf"> 택배비도 차감</label>':'<input id="pi" placeholder="새 송장번호"><label><input type="checkbox" id="free"> 금액 청구 안 함</label>'}<button class="p" id="go">${act.a} 처리</button><button id="no">닫기</button></div>`}
 async function backup(){const data=JSON.stringify(S),filename='원장백업_'+today()+'.json';
  try{if(dl)await dl.save({filename,data});else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=filename;a.click()}}catch(e){say('백업 파일을 받지 못했습니다. 다시 눌러 주세요.')}}
@@ -111,31 +177,49 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.p){page=+d.p;act=null;draw()}
  if(d.u){F.unit=d.u;draw()}
  if(b.id==='als'){S.alias=$('#al').value;await save('판매몰 메모 수정');draw();say('메모를 저장했습니다.')}
- if(b.id==='commit'){const map=new Map(S.rows.map(r=>[r.id,r]));let n=0;for(const r of pending.rows){const o=map.get(r.id);if(o)Object.assign(o,{inv:r.inv||o.inv,etc:r.etc||o.etc,fee:r.fee,price:r.price});else{S.rows.push(r);n++}}pending=null;await save('엑셀 업로드: '+n+'건 추가');draw();say(n+'건을 저장했습니다.')}
+ if(b.id==='commit'){const map=new Map(S.rows.map(r=>[r.id,r]));let n=0;for(const r of pending.rows){const o=map.get(r.id);if(o)Object.assign(o,{type:r.type,addr:r.addr,item:r.item,inv:r.inv||o.inv,etc:r.etc||o.etc,fee:r.fee,price:r.price});else{S.rows.push(r);n++}}pending=null;await save('엑셀 업로드: '+n+'건 추가');draw();say(n+'건을 저장했습니다.')}
  if(b.id==='find'){F.q=$('#q').value;results()}
  if(d.a){act={a:d.a,id:d.id};panel();$('#panel').scrollIntoView()}
  if(b.id==='no'){act=null;draw()}
+ if(b.id==='add'){const r=S.rows.find(x=>x.id===act.id),fee=+$('#af').value,sales=+$('#as').value,date=$('#pd').value;if(!(fee||sales)||!date)return say('금액과 날짜를 입력하세요.');
+  S.rows.push({...r,id:crypto.randomUUID(),ref:r.id,manual:false,type:'추가청구',date,qty:0,price:0,sales,fee,etc:$('#am').value});await save('금액 추가: '+r.to+' '+W(sales+fee)+'원');act=null;draw();say('추가했습니다.')}
+ if(b.id==='madd'){const v=n=>$('#m_'+n).value.trim(),sales=+v('sales'),fee=+v('fee');if(!v('date')||!v('mall')||!v('item')||!(sales||fee))return say('날짜, 업체, 품명과 매출 또는 택배비를 입력하세요.');
+  if(!b.dataset.sure&&S.rows.some(r=>r.date===v('date')&&r.to===v('to')&&r.item===v('item'))){b.dataset.sure=1;return say('같은 날짜·이름·품명이 이미 있습니다. 추가하려면 한 번 더 누르세요.')}
+  S.rows.push({id:crypto.randomUUID(),manual:true,type:'판매',sheet:'직접입력',date:v('date'),mall:v('mall'),to:v('to'),tel:v('tel'),addr:v('addr'),item:v('item'),qty:+v('qty'),price:0,sales,fee,inv:v('inv'),etc:'직접입력'});await save('직접 입력: '+v('mall')+' '+v('item'));draw();say('원장에 추가했습니다.')}
  if(b.id==='go'){const r=S.rows.find(x=>x.id===act.id),ret=act.a==='반품',q=+$('#pq').value,max=ret?left(r):reshipLeft(r),date=$('#pd').value;
   if(!(q>0&&q<=max)||!date)return say('수량은 1~'+max+', 날짜는 필수입니다.');
   const s=ret?-1:1,unit=r.qty?r.sales/r.qty:0;
   S.rows.push({...r,id:crypto.randomUUID(),ref:r.id,type:act.a,date,qty:s*q,sales:!ret&&$('#free').checked?0:s*Math.round(unit*q),fee:ret&&$('#pf').checked?-r.fee:0,inv:ret?r.inv:$('#pi').value,etc:ret?$('#why').value:'재출고'});
   await save(act.a+': '+r.to+' / '+r.item+' '+q+'개');say(act.a+' 처리했습니다.');act=null;draw()}
  if(d.del){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='한 번 더 눌러 취소';return}
-  const r=S.rows.find(x=>x.id===d.del);if(r.type==='반품'&&reshipLeft({id:r.ref})+r.qty<0)return say('재출고 기록을 먼저 취소하세요.');
+  const r=S.rows.find(x=>x.id===d.del);if(S.rows.some(x=>x.ref===r.id))return say('연결된 처리 기록을 먼저 취소하세요.');if(r.type==='반품'&&reshipLeft({id:r.ref})+r.qty<0)return say('재출고 기록을 먼저 취소하세요.');
   S.rows=S.rows.filter(x=>x!==r);await save(r.type+' 처리 취소: '+r.to+' / '+r.item);draw()}
+ if(d.day){C=d.day;draw()}
+ if(d.ex){const r=S.rows.find(x=>x.id===d.ex);S.rows.push({...r,id:crypto.randomUUID(),ref:r.id,type:'제외',qty:-r.qty,sales:-r.sales,fee:-r.fee});S.dec[d.k]='ex';await save('미출고 중복 제외: '+r.item);draw()}
+ if(d.v){S.dec[d.k]=d.v;await save('비교 선택');draw()}
  if(b.id==='bk')backup()});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='q')$('#find').click()});
 document.addEventListener('change',async e=>{const t=e.target;if(t.id==='mall'){F.mall=t.value;draw();return}
+ if(t.id==='pw'){try{localStorage.setItem('pw',t.value)}catch(x){}return}
+ if(t.id==='ud'){U=t.value||today();draw();return}
+ if(t.id==='cm'){C=(t.value||today().slice(0,7))+'-01';draw();return}
  const f=t.files&&t.files[0];if(!f)return;
- try{if(t.id==='xl'){pending=parse(XLSX.read(await f.arrayBuffer()));draw()}
+ try{if(t.id==='vf'){const l=vendor(XLSX.read(await unlock(new Uint8Array(await f.arrayBuffer()),$('#pw').value),{type:'array'}));let note='';
+   for(const n of new Set(l.map(v=>v.vendor))){let g=l.filter(v=>v.vendor===n);const old=Object.keys(S.cmp).filter(k=>S.cmp[k][0]?.vendor===n);
+    if(g[0].id){const other=new Set(old.filter(k=>!k.startsWith(U+'|')).flatMap(k=>S.cmp[k].map(v=>v.id))),mine=new Map(old.filter(k=>k.startsWith(U+'|')).flatMap(k=>S.cmp[k].map(v=>[v.id,v])));
+     let add=0,dup=0,chg=0,past=0;for(const v of g){if(other.has(v.id)){past++;continue}const o=mine.get(v.id);if(!o)add++;else if(JSON.stringify(o)===JSON.stringify(v))dup++;else chg++;mine.set(v.id,v)}
+     g=[...mine.values()];note=`수주항번 새 ${add}건, 중복 ${dup}건, 내용 변경 ${chg}건, 다른 날짜에 저장됨 ${past}건(제외)`}
+    for(const k of old)if(k.startsWith(U+'|'))delete S.cmp[k];if(g.length)S.cmp[U+'|'+pick(U,g)]=g}
+   await save(U+' 업체 발주서 '+l.length+'줄 '+note);draw();say(note)}
+  if(t.id==='xl'){pending=parse(XLSX.read(await f.arrayBuffer()));draw()}
   if(t.id==='txt'){const buf=await f.arrayBuffer();let s;try{s=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(x){s=new TextDecoder('euc-kr').decode(buf)}$('#al').value=s;$('#als').click()}
   if(t.id==='rs'){const n=JSON.parse(await f.text());if(!Array.isArray(n.rows))throw 0;
-   if($('#rep').checked)S=n;else{const ids=new Set(S.rows.map(r=>r.id));S.rows.push(...n.rows.filter(r=>!ids.has(r.id)));S.alias=[...new Set((S.alias+'\n'+n.alias).split('\n').filter(Boolean))].join('\n');const seen=new Set(S.log.map(l=>l.at+l.log));S.log.push(...(n.log||[]).filter(l=>!seen.has(l.at+l.log)))}
+   if($('#rep').checked)S=n;else{S.cmp={...S.cmp,...n.cmp};S.dec={...S.dec,...n.dec};const ids=new Set(S.rows.map(r=>r.id));S.rows.push(...n.rows.filter(r=>!ids.has(r.id)));S.alias=[...new Set((S.alias+'\n'+n.alias).split('\n').filter(Boolean))].join('\n');const seen=new Set(S.log.map(l=>l.at+l.log));S.log.push(...(n.log||[]).filter(l=>!seen.has(l.at+l.log)))}
    await save('백업 파일 넣기');draw();say('불러왔습니다. 총 '+S.rows.length+'건')}
- }catch(x){say('파일을 읽지 못했습니다. 파일 형식을 확인하세요.')}});
+ }catch(x){t.value='';if(x&&x.rows){say('');$('#peek').innerHTML='<h2>아직 규칙이 없는 양식입니다. 이 표의 제목 줄을 캡처해 주세요(개인정보는 가리기).</h2>'+table(x.rows[0].map((_,i)=>i+1),x.rows.map(r=>'<tr>'+r.map(td).join('')+'</tr>'))}else say(typeof x==='string'?x:'파일을 읽지 못했습니다. 파일 형식을 확인하세요.')}});
 (async()=>{try{db=await new Promise((ok,no)=>{const q=indexedDB.open('ledger',1);q.onupgradeneeded=()=>q.result.createObjectStore('s');q.onsuccess=()=>ok(q.result);q.onerror=no});
-  const v=await new Promise((ok,no)=>{const q=db.transaction('s').objectStore('s').get('state');q.onsuccess=()=>ok(q.result);q.onerror=no});if(v)S=v}
- catch(e){db=null;say('이 브라우저에서는 저장된 기록을 열 수 없습니다.')}
+  const v=await new Promise((ok,no)=>{const q=db.transaction('s').objectStore('s').get('state');q.onsuccess=()=>ok(q.result);q.onerror=no});if(v)S=v;S.cmp||={};S.dec||={}}
+ catch(e){S.cmp||={};db=null;say('이 브라우저에서는 저장된 기록을 열 수 없습니다.')}
  draw();if(window.claude)dl=await claude.use('downloads')})();
 </script><script>
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
