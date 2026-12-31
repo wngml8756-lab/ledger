@@ -122,6 +122,14 @@ function vendor(wb){const a=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]
  const hd=a[h].map(norm);if(['수량','매입가','옵션매입가','배송비적용액','수령자','핸드폰','주소'].some(n=>!hd.includes(n)))throw{rows:a.slice(0,8)};
  return a.slice(h+1).filter(r=>r[hd.indexOf('주문상품')]).map(r=>{const g=n=>r[hd.indexOf(n)]??'';const box=String(g('옵션명')).match(/box\s*=\s*(\d+)/i),qty=num(g('수량'));
   return{vendor:String(g('고객사')||'교보생명').trim(),item:String(g('주문상품')).trim(),qty,pc:box?qty*box[1]:qty,amt:(num(g('매입가'))+num(g('옵션매입가')))*qty+num(g('배송비적용액')),to:String(g('수령자')),tel:String(g('핸드폰')),addr:String(g('주소'))}})}
+async function addVendor(name,l,batch){const fn=norm(name.normalize('NFC')).replace(/[_-]/g,''),by=fn.includes('한별교보')?'교보생명':fn.includes('보니스교보')?'@교보생명':'';if(by)for(const v of l)v.vendor=by;let note='';
+ for(const n of new Set(l.map(v=>v.vendor))){let g=l.filter(v=>v.vendor===n);const old=Object.keys(S.cmp).filter(k=>S.cmp[k][0]?.vendor===n);
+  if(g[0].id){const other=new Set(old.filter(k=>!k.startsWith(U+'|')).flatMap(k=>S.cmp[k].map(v=>v.id))),mine=new Map(old.filter(k=>k.startsWith(U+'|')).flatMap(k=>S.cmp[k].map(v=>[v.id,v])));
+   let add=0,dup=0,chg=0,past=0;for(const v of g){if(other.has(v.id)){past++;continue}const o=mine.get(v.id);if(!o)add++;else if(JSON.stringify(o)===JSON.stringify(v))dup++;else chg++;mine.set(v.id,v)}
+   g=[...mine.values()];note=`${n} 새 ${add}건, 중복 ${dup}건, 변경 ${chg}건, 다른 날짜 ${past}건 제외`}
+  else{const prev=batch.get(n)||[],seen=new Set(prev.map(v=>JSON.stringify(v)));g=[...prev,...g.filter(v=>!seen.has(JSON.stringify(v)))];batch.set(n,g)}
+  for(const k of old)if(k.startsWith(U+'|'))delete S.cmp[k];if(g.length)S.cmp[U+'|'+(by||pick(U,g))]=g}
+ await save(U+' 업체 발주서 '+name+' '+note);return note}
 function fold(list){const g=list.filter(v=>!v.ship).map(v=>({...v})),rest=[];for(const f of list.filter(v=>v.ship)){const t=g.find(v=>v.to===f.to);if(t)t.amt+=f.amt;else rest.push(f)}return[...g,...rest]}
 const hit=(v,r)=>digits(v.tel)===digits(r.tel)&&v.pc===pieces(r)&&(like(v.item,r.item)||v.amt===total(r));
 function pick(date,list){const c={};for(const v of list){const r=S.rows.find(r=>r.date===date&&!r.ref&&hit(v,r));if(r){const m=mall(r.mall);c[m]=(c[m]||0)+1}}return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]||list[0].vendor}
@@ -142,7 +150,7 @@ function compare(date,name,list){const ours=S.rows.filter(r=>r.date===date&&!r.r
  return{row:'<tr>'+td(name)+tn(vs)+tn(net)+tn(net-vs)+td(note.join(' / ')||'일치')+'</tr>',asks,extra}}
 function getPw(){try{return localStorage.getItem('pw')||''}catch(e){return''}}
 function cmpPage(){const keys=Object.keys(S.cmp).filter(k=>k.startsWith(U+'|'));const res=keys.map(k=>compare(U,k.slice(11),S.cmp[k]));
- return `<div class="bar"><label>기준 날짜 <input type="date" id="ud" value="${U}"></label><label>업체 발주서 <input type="file" id="vf" accept=".xlsx,.xls"></label><label>파일 비밀번호 <input type="password" id="pw" value="${E(getPw())}"></label></div><div id="peek"></div><p>같은 날짜로 저장된 우리 원장과 비교합니다.</p>`+table(['업체','업체 금액','우리 금액','차이(우리-업체)','비고'],res.map(x=>x.row))+
+ return `<div class="bar"><label>기준 날짜 <input type="date" id="ud" value="${U}"></label><label>업체 발주서 <input type="file" id="vf" multiple accept=".xlsx,.xls"></label><label>파일 비밀번호 <input type="password" id="pw" value="${E(getPw())}"></label></div><div id="peek"></div><p>같은 날짜로 저장된 우리 원장과 비교합니다.</p>`+table(['업체','업체 금액','우리 금액','차이(우리-업체)','비고'],res.map(x=>x.row))+
  res.flatMap(x=>x.asks).map(({p,r})=>`<div class="bar">업체: ${E(p.v.item)} ${p.v.pc}개 ${W(p.v.amt)}원 ↔ 우리: ${E(r.item)} ${W(total(r))}원 <button data-k="${E(p.k+r.id)}" data-v="yes">같은 주문</button><button data-k="${E(p.k+r.id)}" data-v="no">다른 주문</button></div>`).join('')+
  (res.length?'<h2>업체 파일에 없는 우리 주문</h2>'+table(HEAD,res.flatMap(x=>x.extra).map(r=>line(r))):'')}
 function calendar(){const[y,m]=C.split('-').map(Number),first=new Date(Date.UTC(y,m-1,1)).getUTCDay(),n=new Date(Date.UTC(y,m,0)).getUTCDate();let h=`<div class="bar"><input type="month" id="cm" value="${C.slice(0,7)}"></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;max-width:480px">`+[...'일월화수목금토'].map(d=>'<b>'+d+'</b>').join('')+'<i></i>'.repeat(first);
@@ -151,11 +159,12 @@ function doubts(){return S.rows.filter(m=>m.type==='미출고'&&m.date===C).flat
 function draw(){$('#nav').innerHTML=[0,5,2,6,3,1,4].map(i=>`<button data-p="${i}" aria-current="${i===page}">${PAGES[i]}</button>`).join('');
  const m=$('#main');
  if(page===0){const f=(id,l,t='text',v='')=>`<label>${l} <input id="${id}" type="${t}" value="${v}"${id==='m_mall'?' list="ml"':''}></label>`;
- let h=`<details id="md" ${F.open?'open':''}><summary><b>직접 입력 (별도 청구)</b></summary><datalist id="ml">${[...new Set(S.rows.map(r=>mall(r.mall)))].map(x=>`<option value="${E(x)}">`).join('')}</datalist><div class="bar">${f('m_date','날짜','date',today())}${f('m_mall','업체')}${f('m_to','이름')}${f('m_tel','전화번호')}${f('m_addr','주소')}${f('m_item','품명')}${f('m_qty','수량','number',1)}${f('m_sales','매출','number',0)}${f('m_fee','택배비','number',0)}${f('m_inv','송장번호')}<button class="p" id="madd">원장에 추가</button></div></details><h2>발주 엑셀 넣기</h2><input type="file" id="xl" accept=".xlsx,.xls">
+ let h=`<details id="md" ${F.open?'open':''}><summary><b>직접 입력 (별도 청구)</b></summary><datalist id="ml">${[...new Set(S.rows.map(r=>mall(r.mall)))].map(x=>`<option value="${E(x)}">`).join('')}</datalist><div class="bar">${f('m_date','날짜','date',today())}${f('m_mall','업체')}${f('m_to','이름')}${f('m_tel','전화번호')}${f('m_addr','주소')}${f('m_item','품명')}${f('m_qty','수량','number',1)}${f('m_sales','매출','number',0)}${f('m_fee','택배비','number',0)}${f('m_inv','송장번호')}<button class="p" id="madd">원장에 추가</button></div></details><h2>발주 엑셀 넣기</h2><input type="file" id="xl" multiple accept=".xlsx,.xls">
  <h2>판매몰 묶음 메모</h2><textarea id="al" placeholder="A판매몰 [홍길동, @길동씨, A판매몰, A]">${E(S.alias)}</textarea><div class="bar"><button id="als">메모 저장</button><label>메모장 파일 불러오기 <input type="file" id="txt" accept=".txt"></label></div>`;
-  if(pending){const ids=new Set(S.rows.map(r=>r.id)),nw=pending.rows.filter(r=>!ids.has(r.id)).length;
-   h+=`<h2>미리보기: 새 주문 ${nw}건, 이미 저장된 주문 ${pending.rows.length-nw}건</h2>`+table(['날짜','업체',...SH],sum(pending.rows,r=>[r.date,mall(r.mall)]))+
-   `<div class="bar"><b>파일 합계 ${W(pending.rows.reduce((a,r)=>a+total(r),0))}원</b><button class="p" id="commit">원장에 저장</button></div>`+pending.warn.map(w=>'<div class="m">'+E(w)+'</div>').join('')}
+  if(pending){const sel=pending.rows.filter(r=>pending.on.has(r.date)),dates=[...new Set(pending.rows.map(r=>r.date))].sort();
+   h+='<h2>반영할 날짜</h2><div class="bar">'+dates.map(d=>`<label><input type="checkbox" class="dt" value="${d}" ${pending.on.has(d)?'checked':''}> ${d}${d===today()?' (오늘)':''} · ${pending.rows.filter(r=>r.date===d).length}건</label>`).join('')+'</div>'+(dates.includes(today())?'':'<p class="m">오늘 날짜 주문이 없습니다. 반영할 날짜를 선택하세요.</p>');const ids=new Set(S.rows.map(r=>r.id)),nw=sel.filter(r=>!ids.has(r.id)).length;
+   h+=`<h2>미리보기: 새 주문 ${nw}건, 이미 저장된 주문 ${sel.length-nw}건</h2>`+table(['날짜','업체',...SH],sum(sel,r=>[r.date,mall(r.mall)]))+
+   `<div class="bar"><b>파일 합계 ${W(sel.reduce((a,r)=>a+total(r),0))}원</b><button class="p" id="commit">원장에 저장</button></div>`+pending.warn.map(w=>'<div class="m">'+E(w)+'</div>').join('')}
   m.innerHTML=h}
  if(page===1){const d=S.rows.filter(r=>r.date===C),q=doubts();m.innerHTML=calendar()+(q?'<h2>확인 필요</h2>'+q:'')+`<h2>${C} 기록 ${d.length}건</h2>`+table(HEAD,d.map(r=>line(r)))+'<h2>작업 이력</h2>'+table(['시각','내용'],S.log.slice(0,100).map(l=>'<tr>'+td(l.at)+td(l.log)+'</tr>'))}
  if(page===5)m.innerHTML=cmpPage();
@@ -177,7 +186,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.p){page=+d.p;act=null;draw()}
  if(d.u){F.unit=d.u;draw()}
  if(b.id==='als'){S.alias=$('#al').value;await save('판매몰 메모 수정');draw();say('메모를 저장했습니다.')}
- if(b.id==='commit'){const map=new Map(S.rows.map(r=>[r.id,r]));let n=0;for(const r of pending.rows){const o=map.get(r.id);if(o)Object.assign(o,{type:r.type,addr:r.addr,item:r.item,inv:r.inv||o.inv,etc:r.etc||o.etc,fee:r.fee,price:r.price});else{S.rows.push(r);n++}}pending=null;await save('엑셀 업로드: '+n+'건 추가');draw();say(n+'건을 저장했습니다.')}
+ if(b.id==='commit'){const map=new Map(S.rows.map(r=>[r.id,r]));let n=0;const sel=pending.rows.filter(r=>pending.on.has(r.date));if(!sel.length)return say('반영할 날짜를 선택하세요.');for(const r of sel){const o=map.get(r.id);if(o)Object.assign(o,{type:r.type,addr:r.addr,item:r.item,inv:r.inv||o.inv,etc:r.etc||o.etc,fee:r.fee,price:r.price});else{S.rows.push(r);n++}}pending=null;await save('엑셀 업로드: '+n+'건 추가');draw();say(n+'건을 저장했습니다.')}
  if(b.id==='find'){F.q=$('#q').value;results()}
  if(d.a){act={a:d.a,id:d.id};panel();$('#panel').scrollIntoView()}
  if(b.id==='no'){act=null;draw()}
@@ -202,18 +211,20 @@ document.addEventListener('toggle',e=>{if(e.target.id==='md')F.open=e.target.ope
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='q')$('#find').click()});
 document.addEventListener('change',async e=>{const t=e.target;if(t.id==='mall'){F.mall=t.value;draw();return}
  if(t.id==='pw'){try{localStorage.setItem('pw',t.value)}catch(x){}return}
+ if(t.className==='dt'){t.checked?pending.on.add(t.value):pending.on.delete(t.value);draw();return}
  if(t.id==='ud'){U=t.value||today();draw();return}
  if(t.id==='cm'){C=(t.value||today().slice(0,7))+'-01';draw();return}
  const f=t.files&&t.files[0];if(!f)return;
- try{if(t.id==='vf'){const l=vendor(XLSX.read(await unlock(new Uint8Array(await f.arrayBuffer()),$('#pw').value),{type:'array'}));let note='';const fn=norm(f.name.normalize('NFC')).replace(/[_-]/g,''),by=fn.includes('한별교보')?'교보생명':fn.includes('보니스교보')?'@교보생명':'';
-   if(by)for(const v of l)v.vendor=by;
-   for(const n of new Set(l.map(v=>v.vendor))){let g=l.filter(v=>v.vendor===n);const old=Object.keys(S.cmp).filter(k=>S.cmp[k][0]?.vendor===n);
-    if(g[0].id){const other=new Set(old.filter(k=>!k.startsWith(U+'|')).flatMap(k=>S.cmp[k].map(v=>v.id))),mine=new Map(old.filter(k=>k.startsWith(U+'|')).flatMap(k=>S.cmp[k].map(v=>[v.id,v])));
-     let add=0,dup=0,chg=0,past=0;for(const v of g){if(other.has(v.id)){past++;continue}const o=mine.get(v.id);if(!o)add++;else if(JSON.stringify(o)===JSON.stringify(v))dup++;else chg++;mine.set(v.id,v)}
-     g=[...mine.values()];note=`수주항번 새 ${add}건, 중복 ${dup}건, 내용 변경 ${chg}건, 다른 날짜에 저장됨 ${past}건(제외)`}
-    for(const k of old)if(k.startsWith(U+'|'))delete S.cmp[k];if(g.length)S.cmp[U+'|'+(by||pick(U,g))]=g}
-   await save(U+' 업체 발주서 '+l.length+'줄 '+note);draw();say(note)}
-  if(t.id==='xl'){pending=parse(XLSX.read(await f.arrayBuffer()));draw()}
+ if(t.id==='vf'||t.id==='xl'){const files=[...t.files],pw=$('#pw')?.value,batch=new Map,all=new Map,warn=[],notes=[];let peek;t.disabled=true;
+  for(const[i,file]of files.entries()){say(`읽는 중 ${i+1}/${files.length}: ${file.name}`);await new Promise(r=>setTimeout(r,30));
+   try{const buf=new Uint8Array(await file.arrayBuffer());
+    if(t.id==='xl'){const p=parse(XLSX.read(await unlock(buf,''),{type:'array'}));for(const r of p.rows)all.set(r.id,r);warn.push(...p.warn.map(w=>file.name+': '+w))}
+    else notes.push(await addVendor(file.name,vendor(XLSX.read(await unlock(buf,pw),{type:'array'})),batch))}
+   catch(x){if(x&&x.rows)peek=x.rows;notes.push(file.name+' 실패: '+(typeof x==='string'?x:x&&x.rows?'규칙 없는 양식':'파일 형식 확인'))}}
+  if(t.id==='xl'){const rows=[...all.values()];pending=rows.length||warn.length?{rows,warn,on:new Set(rows.some(r=>r.date===today())?[today()]:[])}:null}
+  draw();say(notes.filter(Boolean).join(' / ')||files.length+'개 파일을 읽었습니다.');
+  if(peek&&$('#peek'))$('#peek').innerHTML='<h2>아직 규칙이 없는 양식입니다. 제목 줄을 캡처해 주세요(개인정보는 가리기).</h2>'+table(peek[0].map((_,i)=>i+1),peek.map(r=>'<tr>'+r.map(td).join('')+'</tr>'));return}
+ try{
   if(t.id==='txt'){const buf=await f.arrayBuffer();let s;try{s=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(x){s=new TextDecoder('euc-kr').decode(buf)}$('#al').value=s;$('#als').click()}
   if(t.id==='rs'){const n=JSON.parse(await f.text());if(!Array.isArray(n.rows))throw 0;
    if($('#rep').checked)S=n;else{S.cmp={...S.cmp,...n.cmp};S.dec={...S.dec,...n.dec};const ids=new Set(S.rows.map(r=>r.id));S.rows.push(...n.rows.filter(r=>!ids.has(r.id)));S.alias=[...new Set((S.alias+'\n'+n.alias).split('\n').filter(Boolean))].join('\n');const seen=new Set(S.log.map(l=>l.at+l.log));S.log.push(...(n.log||[]).filter(l=>!seen.has(l.at+l.log)))}
